@@ -1,0 +1,9 @@
+{
+ "upstream": "root-project/root",
+ "url": "https://github.com/root-project/root",
+ "commit": "5a24534344ecfc010308504c07caa97495aa58d6",
+ "website": "https://root.cern/doc/master/",
+ "scope": "ROOT core API subset: core/base, core/foundation, core/meta, core/cont, core/rint, core/thread, core/zip, math/mathcore, hist/hist, tree/tree, io/io (headers and sources)",
+ "doxygen": "1.15.0 (campaign portable binary); upstream Doxyfile 1.9.8 compatible",
+ "license": "LGPL-2.1-or-later (ROOT); third-party notices upstream"
+}

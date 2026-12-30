@@ -1,0 +1,14 @@
+{
+ "repo": "cern-root-reference-agent",
+ "mode": "agent",
+ "host": "local workstation (not Linode-certified)",
+ "summary": {
+  "doxygen_xml": 7.039,
+  "publication_only_cold": 4.503,
+  "noop": 0.312,
+  "edit": 0.312,
+  "template": 1.3
+ },
+ "details": "Publication-only architecture matches faithful pipeline (Doxygen extraction stage identical: 7.04 s); agent output trims chrome/minifies assets. Local faithful medians: cold 4.438 s, no-change 0.272 s, single compound 0.307 s, template 1.289 s; agent evidence re-certified after template trim.",
+ "source": "cern-campaign/evidence"
+}

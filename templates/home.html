@@ -1,0 +1,53 @@
+$[mp := "generated/routes/index.json"]$[d := inject(mp)]
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROOT Reference Guide — Header and Source API subset</title>
+<meta name="description" content="Unofficial Nift migration of the ROOT C++ Reference Guide, generated from Doxygen XML for a pinned core subset.">
+<meta name="generator" content="Nift">
+<link rel="stylesheet" href="/assets/site.css">
+<script>(function(){try{var t=localStorage.getItem('root-theme')||'light';document.documentElement.dataset.theme=t}catch(e){}})()</script>
+<script>window.MathJax={tex:{inlineMath:[['\\(','\\)']],displayMath:[['\\[','\\]']]}};</script>
+<script defer src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main">Skip to main content</a>
+<header class="topbar">
+  <a class="brand" href="/index.html"><strong>ROOT</strong><span>Reference Guide</span></a>
+  <nav class="top-links" aria-label="API navigation">
+    <a href="/reference/annotated.html">Classes</a>
+    <a href="/reference/namespaces.html">Namespaces</a>
+    <a href="/reference/files.html">Files</a>
+    <a href="/reference/modules.html">Modules</a>
+    <a href="/reference/hierarchy.html">Hierarchy</a>
+    <a href="https://root.cern/doc/master/" rel="noreferrer">Upstream docs ↗</a>
+  </nav>
+  <div class="top-actions"><button class="icon-btn search-open" type="button" aria-haspopup="dialog" aria-controls="search-dialog">Search <kbd>/</kbd></button><button class="icon-btn theme-toggle" type="button" aria-label="Toggle colour theme">◐</button></div>
+</header>
+<main id="main" class="main api-main">
+<h1>ROOT Reference Guide</h1>
+<p class="lede">$[d.lede]</p>
+<div class="stats-grid">
+  <div class="stat"><b>$[d.stats.classes]</b><span>classes, structs and unions</span></div>
+  <div class="stat"><b>$[d.stats.namespaces]</b><span>namespaces</span></div>
+  <div class="stat"><b>$[d.stats.files]</b><span>files and directories</span></div>
+  <div class="stat"><b>$[d.stats.members]</b><span>documented members and signatures</span></div>
+</div>
+<div class="home-grid">
+  <section><h2>Browse the reference</h2><ul>
+    <li><a href="/reference/annotated.html">Class list</a> — alphabetical classes, structs, unions</li>
+    <li><a href="/reference/namespaces.html">Namespace list</a></li>
+    <li><a href="/reference/files.html">File list</a></li>
+    <li><a href="/reference/modules.html">Module groups</a></li>
+    <li><a href="/reference/hierarchy.html">Class hierarchy</a></li>
+  </ul></section>
+  <section><h2>About this migration</h2><p>$[d.provenance]</p><p>Upstream: <a href="https://github.com/root-project/root">root-project/root</a> @ <code>$[d.commit]</code>. Licence: LGPL-2.1-or-later; see <a href="https://root.cern/about/license/">ROOT licence</a>. This is an unofficial Nift Labs experiment, not an official CERN publication.</p></section>
+</div>
+
+</main>
+<dialog id="search-dialog" class="search-dialog" aria-labelledby="search-title"><div class="search-panel"><div class="search-head"><h2 id="search-title">Search ROOT Reference</h2><button class="icon-btn search-close" type="button" aria-label="Close search">×</button></div><input id="search-input" class="search-input" type="search" placeholder="Search classes, members, namespaces..." autocomplete="off" aria-label="Search API"><div id="search-results" class="search-results" role="listbox"></div><p id="search-status" class="search-status" aria-live="polite"></p></div></dialog>
+<script src="/assets/site.js" defer></script>
+<div hidden aria-hidden="true">@content</div>
+</body>
+</html>
