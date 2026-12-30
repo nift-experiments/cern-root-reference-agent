@@ -3,17 +3,20 @@
 import argparse, json, os, subprocess, time
 from pathlib import Path
 MODULES = ['core/base','core/foundation','core/meta','core/cont','core/rint','math/mathcore','hist/hist','tree/tree','io/io','core/thread','core/zip']
+EXTRA_MODULES = ['hist/histpainter','tree/treeplayer','graf2d/graf','graf2d/gpad','math/minuit2','math/matrix','math/smatrix','net/net','io/xml']
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--source-root',required=True)
     ap.add_argument('--out',required=True)
     ap.add_argument('--doxygen',default=os.environ.get('DOXYGEN','doxygen'))
     ap.add_argument('--filter',default='')
+    ap.add_argument('--expanded',action='store_true')
     a=ap.parse_args()
     src=Path(a.source_root).resolve(); out=Path(a.out).resolve(); out.mkdir(parents=True,exist_ok=True)
+    modules = MODULES + (EXTRA_MODULES if a.expanded else [])
     # explicit directory list
     dirs=[]
-    for m in MODULES:
+    for m in modules:
         for sub in ('inc','src'):
             p=src/m/sub
             if p.exists(): dirs.append(str(p))

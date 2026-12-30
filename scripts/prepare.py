@@ -25,6 +25,15 @@ def run(cmd, cwd=None):
 
 def extract_stage(xml_dir: Path, api_dir: Path, force=False):
     t0 = time.perf_counter()
+    state_path = api_dir / '_state.json'
+    if not force and state_path.exists() and (api_dir / '_index.json').exists():
+        state = read_json(state_path, {}) or {}
+        cur = {}; ok = True
+        for p in sorted(Path(xml_dir).glob('*.xml')):
+            if p.name in ('index.xml', 'Doxyfile.xml'): continue
+            st = p.stat(); cur[p.name] = [st.st_size, st.st_mtime_ns]
+        if state == cur:
+            return {'seconds': round(time.perf_counter() - t0, 4), 'compounds': len(read_json(api_dir / '_index.json', {}).get('compounds', {})), 'written': 0, 'unchanged': 0, 'changed_xml': 0, 'parsed_files': 0, 'removed_xml': 0, 'skipped': True}
     out = run([sys.executable, str(ROOT / 'scripts' / 'doxygen_extract.py'),
                '--xml', str(xml_dir), '--out', str(api_dir), '--source-url', SOURCE_URL]
               + (['--full'] if force else []))
@@ -36,11 +45,17 @@ def extract_stage(xml_dir: Path, api_dir: Path, force=False):
 
 def api_stage(api_dir: Path, force=False):
     t0 = time.perf_counter()
+    sig_path = GEN / 'api-input-sig.json'
+    cur = [[p.name, p.stat().st_size, p.stat().st_mtime_ns] for p in sorted(api_dir.glob('*.json')) if p.name != '_index.json']
+    old_sig = read_json(sig_path, [])
+    if not force and old_sig == cur and (GEN / 'api-tracked.json').exists() and (GEN / 'routes' / PREFIX).exists():
+        return {'api_pages': len(read_json(GEN / 'api-tracked.json', []) or []) + 1, 'compounds': len(read_json(api_dir / '_index.json', {}).get('compounds', {})), 'prefix': PREFIX, 'changed': 0, 'unchanged': len(cur), 'index_written': 0, 'read': 0, 'changed_routes': [], 'skipped': True, 'seconds': round(time.perf_counter() - t0, 4)}
     out = run([sys.executable, str(ROOT / 'scripts' / 'api_build2.py'),
                '--api-json', str(api_dir), '--prefix', PREFIX, '--label', 'ROOT',
                '--tracked-out', str(GEN / 'api-tracked.json')])
     try: info = json.loads(out.strip().splitlines()[-1])
     except Exception: info = {'raw': out[-500:]}
+    write_json_if_changed(sig_path, cur, compact=True)
     info['seconds'] = round(time.perf_counter() - t0, 3)
     return info
 
@@ -55,15 +70,21 @@ def home_stage():
              'namespaces': kinds.get('namespace', 0),
              'files': kinds.get('file', 0) + kinds.get('dir', 0),
              'members': 0}
-    # count member articles across existing route contexts (cached)
-    mroutes = list((GEN / 'routes' / PREFIX).glob('*.json')) if (GEN / 'routes' / PREFIX).exists() else []
-    if mroutes:
-        for p in mroutes:
-            try:
-                r = json.loads(p.read_text(encoding='utf-8'))
-            except Exception:
-                continue
-            stats['members'] += sum(len(s.get('members', [])) for s in r.get('sections', []))
+    stats_cache = GEN / 'home-stats.json'
+    cached_stats = read_json(stats_cache, None)
+    if cached_stats and cached_stats.get('kinds_total') == len(idx) and cached_stats.get('members'):
+        stats = {k: cached_stats[k] for k in ('classes','namespaces','files','members')}
+    else:
+        # count member articles across existing route contexts (cached)
+        mroutes = list((GEN / 'routes' / PREFIX).glob('*.json')) if (GEN / 'routes' / PREFIX).exists() else []
+        if mroutes:
+            for p in mroutes:
+                try:
+                    r = json.loads(p.read_text(encoding='utf-8'))
+                except Exception:
+                    continue
+                stats['members'] += sum(len(s.get('members', [])) for s in r.get('sections', []))
+        write_json_if_changed(stats_cache, {**stats, 'kinds_total': len(idx)}, compact=True)
     rec = {
         'title': 'ROOT Reference Guide',
         'lede': 'A fast, dependency-aware publication of the ROOT C++ API reference, extracted with Doxygen XML from a pinned ROOT core source subset (core, mathcore, hist, tree and io headers and implementation files).',
@@ -71,9 +92,9 @@ def home_stage():
         'stats': stats, 'commit': SOURCE_META.get('commit', ''),
         'canonical': 'https://root.cern/doc/master/', 'url': '/', 'name': 'index'
     }
-    write_json_if_changed(GEN / 'routes' / 'index.json', rec, compact=True)
+    changed = write_json_if_changed(GEN / 'routes' / 'index.json', rec, compact=True)
     write_json_if_changed(ROOT / '.nift' / 'home-tracked.json', [{'name': 'index', 'title': 'ROOT Reference Guide', 'template': 'templates/home.html'}])
-    return {'home': True, 'stats': stats, 'seconds': round(time.perf_counter() - t0, 3)}
+    return {'home': True, 'changed': changed, 'stats': stats, 'seconds': round(time.perf_counter() - t0, 3)}
 
 
 def search_stage(changed_routes=None, force=False):
@@ -82,6 +103,8 @@ def search_stage(changed_routes=None, force=False):
     cache = read_json(cache_path, {}) or {'entries': {}}
     entries = dict(cache.get('entries', {}))
     routes_dir = GEN / 'routes'
+    if not force and changed_routes is not None and not changed_routes and (PUBLIC / 'search-index.json').exists() and cache_path.exists():
+        return {'docs': len(entries), 'parsed': 0, 'skipped': True, 'seconds': round(time.perf_counter() - t0, 4)}
     if not force and changed_routes is not None and (PUBLIC / 'search-index.json').exists():
         for r in changed_routes:
             rf = routes_dir / (r + '.json')
@@ -131,6 +154,10 @@ def track_stage():
 
 def extras_stage():
     t0 = time.perf_counter()
+    for p in sorted((ROOT / 'assets').rglob('*')):
+        if p.is_file():
+            rel = p.relative_to(ROOT / 'assets').as_posix()
+            write_bytes_if_changed(PUBLIC / 'assets' / rel, p.read_bytes())
     routes = sorted(p.relative_to(GEN / 'routes').with_suffix('').as_posix() for p in (GEN / 'routes').rglob('*.json'))
     urls = []
     for r in routes:
@@ -169,13 +196,20 @@ def prepare(xml_dir=None, api_dir=None, stage='all', force=False):
         changed_routes += api_info.get('changed_routes', [])
     if 'home' in steps:
         h = home_stage(); out['home'] = h
-        changed_routes.append('index')
+        if h.get('changed') or not (GEN / 'routes' / 'index.json').exists():
+            changed_routes.append('index')
     if 'search' in steps:
         out['search'] = search_stage(changed_routes, force)
     if 'track' in steps:
-        out['track'] = track_stage()
+        if not force and not changed_routes and (ROOT / '.nift' / 'tracked.json').exists():
+            out['track'] = {'tracked': len(read_json(ROOT / '.nift' / 'tracked.json', {}).get('tracked', [])), 'skipped': True, 'seconds': 0.0}
+        else:
+            out['track'] = track_stage()
     if 'extras' in steps:
-        out['extras'] = extras_stage()
+        if not force and not changed_routes and (PUBLIC / 'sitemap.xml').exists() and (PUBLIC / 'llms.txt').exists() and (PUBLIC / 'assets' / 'site.css').exists():
+            out['extras'] = {'skipped': True, 'seconds': 0.0}
+        else:
+            out['extras'] = extras_stage()
     return out
 
 

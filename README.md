@@ -15,9 +15,9 @@ Not affiliated with, authorised by, sponsored by or endorsed by CERN or the upst
 
 Same retained semantic Doxygen XML extraction and compact deterministic API contexts; agent templates remove breadcrumb/footer chrome and minify CSS/JS, lowering HTML payload while preserving all symbols/members/docs.
 
-- Routes/corpus: 1961 compounds, 24,069 members, 12,811 doc probes, 1970 pages.
-- Verification: 0 API issues after agent template optimisation: 1961/1961 pages, 24069/24069 members/signatures, 12811/12811 docs, 0 broken links/anchors; API negative controls 4/4 detected.
-- Performance (agent, local workstation, **not Linode-certified**): Publication-only architecture matches faithful pipeline (Doxygen extraction stage identical: 7.04 s); agent output trims chrome/minifies assets. Local faithful medians: cold 4.438 s, no-change 0.272 s, single compound 0.307 s, template 1.289 s; agent evidence re-certified after template trim.
+- Routes/corpus: Base 11-module subset: 1,926 compounds / 1,935 API pages with Doxygen 1.9.8; expanded 20-module scope: 2,999 compounds, 33,717 members, 3,008 pages.
+- Verification: Round 2 base: 0 issues; expanded scope: 2,999 pages and 33,717 members/signatures verified with one known broken TOC anchor classTLatex.html#L15; negative controls 4/4 with clean recheck.
+- Performance (agent, Round 2 Linode raw samples; no 95% CI; local Round 1 archive in campaign evidence): Round 2 Linode (raw samples, no 95% CI): base publication-only cold 9.55-9.83 s; no-change approx 0.24 s (0 pages); edit approx 0.63 s; template edit 2.90-2.97 s; expanded extract+prepare 10.22 s + build 3.76 s = 13.98 s from 15.70 s / 112 MB Doxygen XML. Agent keeps reduced chrome/minified assets.
 
 ## Reproduce
 
@@ -30,7 +30,7 @@ Generated contexts and output trees are gitignored. Upstream source is fetched a
 
 ## Known limitations
 
-- Benchmarks were measured on a local Linux workstation, not a dedicated Linode; they are exploratory comparisons, not statistically certified Linode publication results. See campaign `evidence/provenance.json` and `HANDOVER.md`.
+- Round 2 benchmarks were measured on a temporary Linode g6-dedicated-4 as raw samples without 95% CI; Round 1 local measurements are archived. See campaign `evidence/round2/` and `HANDOVER.md`. Expanded ROOT Reference has one known TOC anchor; Open Data batch maintenance differs on 2-3 of 31,671 routes for batches >=10. No generated output is committed.
 - This is an experimental migration of the stated scope, not a claim of complete upstream replacement (see `investigation/KNOWN-DIVERGENCES.md`).
 - No official CERN endorsement or production deployment is implied.
 

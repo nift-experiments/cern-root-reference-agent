@@ -422,6 +422,17 @@ def main():
     state_path = out / '_state.json'
     old_maps = load_state(maps_path)
     old_state = load_state(state_path) or {}
+    # Fast no-change path: compare XML stat signatures without rewriting caches.
+    if not args.full and old_maps and old_state and (out/'_index.json').exists():
+        cur = {}
+        for p in sorted(xml.glob('*.xml')):
+            if p.name in ('index.xml','Doxyfile.xml'): continue
+            st = p.stat(); sig = [st.st_size, st.st_mtime_ns]
+            if args.hash: sig.append(hashlib.sha256(p.read_bytes()).hexdigest()[:16])
+            cur[p.name] = sig
+        if cur == old_state:
+            print(json.dumps({'seconds': round(time.perf_counter()-t0, 4), 'compounds': len(old_maps.get('compounds',{})), 'written':0, 'unchanged':0, 'changed_xml':0, 'parsed_files':0, 'removed_xml':0, 'skipped':True}))
+            return
     new_maps, current_sigs, changed, removed, map_seconds = update_maps(xml, old_maps, old_state, args.hash)
     ctx = Context(new_maps['compounds'], new_maps['members'], args.source_url)
     index_path = out / '_index.json'
