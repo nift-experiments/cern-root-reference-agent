@@ -1,0 +1,95 @@
+{
+  "core": {
+    "pages_expected": 2999,
+    "pages_verified": 2999,
+    "members_expected": 33717,
+    "members_verified": 33717,
+    "signatures_verified": 33717,
+    "base_refs_checked": 860,
+    "docs_checked": 0,
+    "docs_matches": 0,
+    "api_links_checked": 59356,
+    "api_anchors_checked": 5466,
+    "broken_links": 1,
+    "issues_count": 1,
+    "issues_sample": [
+      {
+        "type": "broken_api_anchor",
+        "page": "classTLatex.html",
+        "href": "classTLatex.html#L15"
+      }
+    ],
+    "seconds": 54.771
+  },
+  "negative_controls": [
+    {
+      "control": "missing_api_symbol",
+      "clean_before": true,
+      "detected": true,
+      "issue_types": [
+        "missing_member"
+      ],
+      "issues_count": 1,
+      "sample": [
+        {
+          "type": "missing_member",
+          "compound": "classROOT_1_1Detail_1_1TRangeCast",
+          "member": "classROOT_1_1Detail_1_1TRangeCast_1a06f4021411c91021ec08db79fd416eeb",
+          "name": "TRangeCast"
+        }
+      ]
+    },
+    {
+      "control": "incorrect_signature",
+      "clean_before": true,
+      "detected": true,
+      "issue_types": [
+        "signature_mismatch"
+      ],
+      "issues_count": 1,
+      "sample": [
+        {
+          "type": "signature_mismatch",
+          "compound": "classROOT_1_1Detail_1_1TRangeCast",
+          "member": "classROOT_1_1Detail_1_1TRangeCast_1a06f4021411c91021ec08db79fd416eeb",
+          "name": "TRangeCast",
+          "expected": "ROOT::Detail::TRangeCast< T, isDynamic >::TRangeCast (TCollection const &col)",
+          "got": "TAMPERED ROOT::Detail::TRangeCast< T, isDynamic >::TRangeCast (TCollection const &col)"
+        }
+      ]
+    },
+    {
+      "control": "missing_api_page",
+      "clean_before": true,
+      "detected": true,
+      "issue_types": [
+        "missing_page"
+      ],
+      "issues_count": 1,
+      "sample": [
+        {
+          "type": "missing_page",
+          "compound": "classROOT_1_1Detail_1_1TRangeCast",
+          "expected": "reference/classROOT_1_1Detail_1_1TRangeCast.html"
+        }
+      ]
+    },
+    {
+      "control": "broken_anchor",
+      "clean_before": true,
+      "detected": true,
+      "issue_types": [
+        "broken_api_link"
+      ],
+      "issues_count": 1,
+      "sample": [
+        {
+          "type": "broken_api_link",
+          "page": "classROOT_1_1Detail_1_1TRangeCast.html",
+          "href": "index.html#definitely-missing-anchor"
+        }
+      ]
+    }
+  ],
+  "clean_after_negative_controls": true
+}
