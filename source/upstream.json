@@ -3,7 +3,8 @@
  "url": "https://github.com/root-project/root",
  "commit": "5a24534344ecfc010308504c07caa97495aa58d6",
  "website": "https://root.cern/doc/master/",
- "scope": "ROOT core API subset: core/base, core/foundation, core/meta, core/cont, core/rint, core/thread, core/zip, math/mathcore, hist/hist, tree/tree, io/io (headers and sources)",
- "doxygen": "1.15.0 (campaign portable binary); upstream Doxyfile 1.9.8 compatible",
- "license": "LGPL-2.1-or-later (ROOT); third-party notices upstream"
+ "scope": "ROOT core API base subset (11 modules) and expanded scope (+9 modules: hist/histpainter, tree/treeplayer, graf2d/graf, graf2d/gpad, math/minuit2, math/matrix, math/smatrix, net/net, io/xml)",
+ "doxygen": "1.9.8 (Ubuntu 24.04 apt; pinned for Round 3 reproducibility)",
+ "license": "LGPL-2.1-or-later (ROOT); third-party notices upstream",
+ "doxygen_pin_note": "Round 1 local 1.15.0 historical results retained in archive; reproducible Round 3 pipeline pins Doxygen 1.9.8."
 }

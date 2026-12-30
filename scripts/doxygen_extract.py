@@ -6,7 +6,8 @@ inheritance and documentation into compact JSON for Nift templates, with
 optional incremental extraction keyed by XML file mtimes/hashes.
 """
 from __future__ import annotations
-import argparse, hashlib, html, json, os, re, time
+import argparse, hashlib, html, json, os, re, time, multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -272,6 +273,47 @@ def member_record(m, ctx: Context):
         'initializer': (m.findtext('initializer') or '').strip(),
     }
 
+def fix_leaked_doxygen(html_text, cid):
+    # A small number of upstream Markdown sections leak literal @anchor/@subsection
+    # commands into a paragraph (e.g. ROOT TLatex "URL links"). Restore the real
+    # anchor and heading destination rather than adding a verifier-only dummy.
+    if not html_text or '@anchor' not in html_text:
+        return html_text
+    def repl(m):
+        aid, title, rest = m.group(1), m.group(2).strip(), m.group(3)
+        return (f'<span id="{attr(cid + "_1" + aid)}"></span>'
+                f'<span id="{attr(aid)}"></span><h2>{esc(title)}</h2>'
+                f'<p>{rest.lstrip()}')
+    pat = re.compile(r'@anchor\s+([A-Za-z0-9_]+)\s*\n\s*@subsection\s+\S+\s+([^\n<]+)(.*?)(?=</p>)', re.S)
+    out = pat.sub(repl, html_text)
+    return out
+
+_DX_WORK = {}
+
+
+def _dx_parse_job(name):
+    xml = _DX_WORK['xml']; out = _DX_WORK['out']; ctx = _DX_WORK['ctx']
+    only_index = _DX_WORK['only_index']
+    p = xml / name
+    recs = parse_compound(p, ctx, brief_only=only_index)
+    entries = {}; written = 0; unchanged = 0
+    for rec in recs:
+        cid = rec['id']
+        if only_index:
+            entries[cid] = {'kind': rec['kind'], 'name': rec['name'], 'brief': rec.get('brief_text', ''), 'xml': p.name}
+        else:
+            entries[cid] = {'kind': rec['kind'], 'name': rec['name'], 'xml': p.name}
+            fp = out / (cid + '.json')
+            data = json.dumps(rec, ensure_ascii=False, separators=(',', ':'))
+            if fp.exists() and fp.read_text(encoding='utf-8') == data:
+                unchanged += 1
+            else:
+                tmp = fp.with_name(fp.name + f'.tmp.{os.getpid()}')
+                tmp.write_text(data, encoding='utf-8'); os.replace(tmp, fp)
+                written += 1
+    return name, entries, written, unchanged
+
+
 def parse_compound(path: Path, ctx: Context, brief_only=False):
     root = ET.parse(path).getroot()
     recs = []
@@ -285,8 +327,8 @@ def parse_compound(path: Path, ctx: Context, brief_only=False):
             rec['brief_text'] = ' '.join(''.join(cd.find('briefdescription').itertext()).split())[:300] if cd.find('briefdescription') is not None else ''
             recs.append(rec); continue
         rec['title'] = name or cid
-        rec['brief'] = rich(cd.find('briefdescription'), ctx)
-        rec['detail'] = rich(cd.find('detaileddescription'), ctx)
+        rec['brief'] = fix_leaked_doxygen(rich(cd.find('briefdescription'), ctx), cid)
+        rec['detail'] = fix_leaked_doxygen(rich(cd.find('detaileddescription'), ctx), cid)
         includes = []
         for inc in cd.findall('includes'):
             incfile = (inc.text or '').strip()
@@ -448,31 +490,43 @@ def main():
             index.pop(cid, None)
     written = 0; unchanged = 0; parsed_files = 0
     new_state = {}
+    pending = []
     for p in sorted(xml.glob('*.xml')):
         if p.name in ('index.xml', 'Doxyfile.xml'): continue
         new_state[p.name] = current_sigs.get(p.name)
         if not args.full and old_state.get(p.name) == current_sigs.get(p.name) and p.name not in changed:
-            # unchanged: ensure compound JSONs exist; reuse cached index entries
-            # if any compound output missing, force parse this file
             cids = new_maps['by_xml'].get(p.name, [])
             if all((out / (cid + '.json')).exists() for cid in cids):
                 continue
-        parsed_files += 1
-        recs = parse_compound(p, ctx, brief_only=args.only_index)
-        for rec in recs:
-            cid = rec['id']
-            if args.only_index:
-                index[cid] = {'kind': rec['kind'], 'name': rec['name'], 'brief': rec.get('brief_text', ''), 'xml': p.name}
-            else:
-                index[cid] = {'kind': rec['kind'], 'name': rec['name'], 'xml': p.name}
-                fp = out / (cid + '.json')
-                data = json.dumps(rec, ensure_ascii=False, separators=(',', ':'))
-                if fp.exists() and fp.read_text(encoding='utf-8') == data:
-                    unchanged += 1
+        pending.append(p.name)
+    workers = int(os.environ.get('NIFT_CERN_WORKERS', str(min(4, os.cpu_count() or 1))))
+    if len(pending) > 8 and workers > 1:
+        _DX_WORK.clear()
+        _DX_WORK.update({'xml': xml, 'out': out, 'ctx': ctx, 'only_index': args.only_index})
+        ctxmp = multiprocessing.get_context('fork')
+        with ProcessPoolExecutor(max_workers=workers, mp_context=ctxmp) as ex:
+            for name, entries, w, u in ex.map(_dx_parse_job, pending, chunksize=8):
+                parsed_files += 1; written += w; unchanged += u
+                index.update(entries)
+    else:
+        for name in pending:
+            entries = {}
+            recs = parse_compound(xml / name, ctx, brief_only=args.only_index)
+            parsed_files += 1
+            for rec in recs:
+                cid = rec['id']
+                if args.only_index:
+                    index[cid] = {'kind': rec['kind'], 'name': rec['name'], 'brief': rec.get('brief_text', ''), 'xml': name}
                 else:
-                    tmp = fp.with_name(fp.name + f'.tmp.{os.getpid()}')
-                    tmp.write_text(data, encoding='utf-8'); os.replace(tmp, fp)
-                    written += 1
+                    index[cid] = {'kind': rec['kind'], 'name': rec['name'], 'xml': name}
+                    fp = out / (cid + '.json')
+                    data = json.dumps(rec, ensure_ascii=False, separators=(',', ':'))
+                    if fp.exists() and fp.read_text(encoding='utf-8') == data:
+                        unchanged += 1
+                    else:
+                        tmp = fp.with_name(fp.name + f'.tmp.{os.getpid()}')
+                        tmp.write_text(data, encoding='utf-8'); os.replace(tmp, fp)
+                        written += 1
     # remove stale compound JSONs for deleted compounds
     current_cids = set(new_maps['compounds'])
     for f in list(out.glob('*.json')):

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse, json, re, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from cernlib import (read_json, write_json_if_changed, write_text_if_changed,
+from cernlib import (read_json, write_json_if_changed, write_text_if_changed, write_bytes_if_changed,
                      sha256_file, strip_tags, load_manifest, save_manifest)
 
 ROOT = Path(__file__).resolve().parents[1]

@@ -1,19 +1,19 @@
 {
   "core": {
-    "pages_expected": 1961,
-    "pages_verified": 1961,
-    "members_expected": 24069,
-    "members_verified": 24069,
-    "signatures_verified": 24069,
-    "base_refs_checked": 579,
-    "docs_checked": 12811,
-    "docs_matches": 12811,
-    "api_links_checked": 34885,
-    "api_anchors_checked": 5583,
+    "pages_expected": 1925,
+    "pages_verified": 1925,
+    "members_expected": 23840,
+    "members_verified": 23840,
+    "signatures_verified": 23840,
+    "base_refs_checked": 572,
+    "docs_checked": 12889,
+    "docs_matches": 12889,
+    "api_links_checked": 39156,
+    "api_anchors_checked": 4242,
     "broken_links": 0,
     "issues_count": 0,
     "issues_sample": [],
-    "seconds": 18.692
+    "seconds": 50.46
   },
   "negative_controls": [
     {

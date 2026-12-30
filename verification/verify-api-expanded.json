@@ -6,20 +6,14 @@
     "members_verified": 33717,
     "signatures_verified": 33717,
     "base_refs_checked": 860,
-    "docs_checked": 0,
-    "docs_matches": 0,
+    "docs_checked": 17756,
+    "docs_matches": 17756,
     "api_links_checked": 59356,
     "api_anchors_checked": 5466,
-    "broken_links": 1,
-    "issues_count": 1,
-    "issues_sample": [
-      {
-        "type": "broken_api_anchor",
-        "page": "classTLatex.html",
-        "href": "classTLatex.html#L15"
-      }
-    ],
-    "seconds": 54.771
+    "broken_links": 0,
+    "issues_count": 0,
+    "issues_sample": [],
+    "seconds": 70.337
   },
   "negative_controls": [
     {
