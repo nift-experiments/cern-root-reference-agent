@@ -8,7 +8,10 @@ optional incremental extraction keyed by XML file mtimes/hashes.
 from __future__ import annotations
 import argparse, hashlib, html, json, os, re, time, multiprocessing
 from concurrent.futures import ProcessPoolExecutor
-import xml.etree.ElementTree as ET
+try:
+    from lxml import etree as ET
+except Exception:
+    import xml.etree.ElementTree as ET
 from pathlib import Path
 
 def esc(s): return html.escape(s or '', quote=False)

@@ -5,10 +5,10 @@ Only changed compounds are read/normalised; index metadata is cached; index
 pages and tracked list are written only when their content changes.
 """
 from __future__ import annotations
-import argparse, json, os, re, sys, time
+import argparse, html as htmlmod, json, os, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from r2lib import read_json, write_json_if_changed, write_text_if_changed, sha256_file
+from r2lib import read_json, write_json_if_changed, write_text_if_changed, sha256_file, _orjson
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,8 +36,125 @@ def normalize(data, prefix, label):
     for t in data.get('templateparams',[]):
         for k in ('type','name','default'): t.setdefault(k,'')
     data.setdefault('location',{})
-    raw = json.dumps(data, ensure_ascii=False, separators=(',',':')).replace('indexpage.html', 'index.html')
-    return data, raw
+    return data
+
+def _esc(v): return htmlmod.escape(str(v or ''), quote=False)
+def _attr(v): return htmlmod.escape(str(v or ''), quote=True)
+def _striptags(v): return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', str(v or ''))).strip()
+
+
+def render_api_body(data):
+    h = []
+    loc = data.get('location') or {}
+    src = data.get('source_href','')
+    h.append(f'<p class="api-kicker">{_esc(data.get("kind"))}')
+    if loc.get('file'):
+        h.append(' · ')
+        fname = _esc(loc.get('file'))
+        line = loc.get('line')
+        ftext = fname + (f':{line}' if line else '')
+        if src:
+            h.append(f'<a href="{_attr(src)}">{ftext}</a>')
+        else:
+            h.append(ftext)
+    h.append('</p>\n')
+    h.append(f'<h1>{_esc(data.get("name"))}</h1>\n')
+    tps = data.get('templateparams') or []
+    if tps:
+        h.append('<p class="api-template">template&lt;')
+        for i, t in enumerate(tps):
+            if i: h.append(', ')
+            h.append(f'{_esc(t.get("type"))} {_esc(t.get("name"))}')
+            if t.get('default'): h.append(f' = {_esc(t.get("default"))}')
+        h.append('&gt;</p>\n')
+    h.append(f'<div class="api-brief">{data.get("brief","")}</div>\n')
+    h.append(f'{data.get("detail","")}\n')
+    for label, key, extra in [('Inherits','bases',True),('Inherited by','derived',False),('Nested Types','inner',True)]:
+        items = data.get(key) or []
+        if not items: continue
+        if key == 'inner':
+            h.append('<section><h2>Nested Types</h2><ul class="api-refs">')
+            for it in items:
+                link = f'<a href="{_attr(it.get("href"))}">{_esc(it.get("name"))}</a>' if it.get('href') else _esc(it.get('name'))
+                h.append(f'<li>{link} <span class="api-mod">{_esc(it.get("kind"))}</span></li>')
+            h.append('</ul></section>\n')
+        elif key == 'bases':
+            h.append('<section><h2>Inherits</h2><ul class="api-refs">')
+            for b in items:
+                link = f'<a href="{_attr(b.get("href"))}">{_esc(b.get("name"))}</a>' if b.get('href') else _esc(b.get('name'))
+                h.append(f'<li>{link} <span class="api-mod">{_esc(b.get("prot"))}</span></li>')
+            h.append('</ul></section>\n')
+        else:
+            h.append('<section><h2>Inherited by</h2><ul class="api-refs">')
+            for b in items:
+                link = f'<a href="{_attr(b.get("href"))}">{_esc(b.get("name"))}</a>' if b.get('href') else _esc(b.get('name'))
+                h.append(f'<li>{link}</li>')
+            h.append('</ul></section>\n')
+    incs = data.get('includes') or []
+    if incs:
+        h.append('<section><h2>Included Files</h2><ul class="api-refs">')
+        for inc in incs:
+            code = f'<code>{_esc(inc.get("file"))}</code>'
+            link = f'<a href="{_attr(inc.get("href"))}">{code}</a>' if inc.get('href') else code
+            h.append(f'<li>{link}</li>')
+        h.append('</ul></section>\n')
+    for sec in data.get('sections') or []:
+        h.append(f'<section class="member-section" aria-label="{_esc(sec.get("kind"))}">')
+        hdr = sec.get('header') or sec.get('kind')
+        h.append(f'<h2 id="sec-{_attr(sec.get("kind"))}">{_esc(hdr)}</h2>\n')
+        if sec.get('description'):
+            h.append(f'<div class="section-description">{sec["description"]}</div>\n')
+        for m in sec.get('members') or []:
+            h.append(f'<article class="member" id="{_attr(m.get("id"))}">')
+            if m.get('alias_id'): h.append(f'<span id="{_attr(m.get("alias_id"))}"></span>')
+            h.append('<div class="member-head"><span class="member-kind">'+_esc(m.get('kind'))+'</span>')
+            if m.get('attrs_text'): h.append(f' <span class="member-attrs">{_esc(m.get("attrs_text"))}</span>')
+            if m.get('source_href'): h.append(f' <a class="source-link" href="{_attr(m.get("source_href"))}">source</a>')
+            h.append('</div>\n')
+            h.append(f'<pre class="member-signature"><code>{_esc(m.get("signature"))}</code></pre>\n')
+            if m.get('initializer'):
+                h.append(f'<p class="member-init">Initializer: <code>{_esc(m.get("initializer"))}</code></p>\n')
+            h.append(f'{m.get("brief","")}\n{m.get("detail","")}\n')
+            params = m.get('params') or []
+            if params:
+                h.append('<dl class="member-params">')
+                for pp in params:
+                    h.append('<dt>')
+                    if pp.get('type'): h.append(f'<code>{_esc(pp.get("type"))}</code> ')
+                    h.append(f'<strong>{_esc(pp.get("name"))}</strong>')
+                    if pp.get('default'): h.append(f' = <code>{_esc(pp.get("default"))}</code>')
+                    h.append('</dt><dd>')
+                    if pp.get('dir'): h.append(f'<span class="api-mod">{_esc(pp.get("dir"))}</span>')
+                    h.append('</dd>')
+                h.append('</dl>\n')
+            if m.get('return_doc'): h.append(f'{m.get("return_doc")}\n')
+            evs = m.get('enumvalues') or []
+            if evs:
+                h.append('<table class="enum-values"><caption>Enumerator values</caption><thead><tr><th>Name</th><th>Value</th><th>Description</th></tr></thead><tbody>')
+                for e in evs:
+                    idattr = f' id="{_attr(e.get("alias_id"))}"' if e.get('alias_id') else ''
+                    h.append(f'<tr{idattr}>')
+                    if e.get('alias_id'): h.append(f'<span id="{_attr(e.get("alias_id"))}"></span>')
+                    h.append(f'<td><code>{_esc(e.get("name"))}</code></td><td>')
+                    if e.get('value'): h.append(f'<code>{_esc(e.get("value"))}</code>')
+                    h.append(f'</td><td>{e.get("brief","")}{e.get("detail","")}</td></tr>')
+                h.append('</tbody></table>\n')
+            h.append('</article>\n')
+        h.append('</section>\n')
+    return ''.join(h).replace('indexpage.html','index.html')
+
+
+def make_api_context(data, prefix, route_id):
+    members = [m.get('name','') for s in data.get('sections',[]) for m in s.get('members',[])]
+    brief = _striptags(data.get('brief',''))
+    detail = _striptags(data.get('detail',''))[:4000]
+    search_entry = {'u': f'/'+prefix+'/'+route_id+'.html', 't': data.get('name', route_id),
+                    'h': members[:80], 'x': (brief+' '+detail+' '+' '.join(members[:250]))[:16000]}
+    return {'api_prefix': prefix, 'label': data.get('label','ROOT'), 'name': data.get('name', route_id),
+            'kind': data.get('kind',''), 'title': data.get('title', data.get('name', route_id)),
+            'url': f'/{prefix}/{route_id}.html',
+            'body_html': render_api_body(data), 'search_entry': search_entry}
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -66,16 +183,19 @@ def main():
             tracked.append({'name': f'{prefix}/{"index" if cid=="indexpage" else cid}', 'title': ce.get('name') or cid, 'template': 'templates/api-compound.html'})
             continue
         data_src = json.loads(sp.read_text(encoding='utf-8'))
-        data, raw = normalize(data_src, prefix, args.label)
+        data = normalize(data_src, prefix, args.label)
         read_count += 1
         route_id = 'index' if cid == 'indexpage' else cid
+        ctx = make_api_context(data, prefix, route_id)
+        raw = (_orjson.dumps(ctx).decode('utf-8') if _orjson is not None else json.dumps(ctx, ensure_ascii=False, separators=(',',':'))).replace('indexpage.html', 'index.html')
         wrote = write_text_if_changed(routes/(route_id + '.json'), raw)
         if wrote:
             changed += 1; changed_routes.append(f'{prefix}/{route_id}')
         else: unchanged += 1
         bases = [b.get('name','') for b in data.get('bases',[]) if isinstance(b, dict)]
+        mcount = sum(len(sec.get('members',[])) for sec in data.get('sections',[]))
         new_cache[cid] = {'sig': sig, 'kind': meta.get('kind', data.get('kind','')), 'name': meta.get('name', data.get('name','')),
-                          'brief': plain_brief(data.get('brief','')), 'bases': bases, 'routes_exist': True}
+                          'brief': plain_brief(data.get('brief','')), 'bases': bases, 'members': mcount, 'routes_exist': True}
         tracked.append({'name': f'{prefix}/{route_id}', 'title': meta.get('name') or cid, 'template': 'templates/api-compound.html'})
     # remove stale compound routes
     for cid in list(cache):
@@ -134,6 +254,7 @@ def main():
     write_idx('hierarchy', 'Class Hierarchy', 'hierarchy', flat)
     write_idx('inherits', 'Class Hierarchy', 'hierarchy', flat)
     write_json_if_changed(Path(args.tracked_out), tracked)
+    write_json_if_changed(ROOT/'generated'/'api-members.json', {'members': sum(int(v.get('members',0) or 0) for v in new_cache.values())}, compact=True)
     write_json_if_changed(args.manifest, {'impl_hash': impl_hash, 'api_json': str(src.resolve()), 'cache': new_cache})
     print(json.dumps({'api_pages': len(tracked), 'compounds': len(idx), 'prefix': prefix, 'changed': changed, 'unchanged': unchanged, 'index_written': index_written, 'read': read_count, 'changed_routes': changed_routes, 'seconds': round(time.perf_counter()-t0, 3)}))
 

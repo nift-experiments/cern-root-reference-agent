@@ -3,6 +3,10 @@
 from __future__ import annotations
 import hashlib, json, os, tempfile
 from pathlib import Path
+try:
+    import orjson as _orjson
+except Exception:
+    _orjson = None
 
 def sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
@@ -39,6 +43,8 @@ def write_text_if_changed(path, text: str) -> bool:
     return write_bytes_if_changed(path, text.encode('utf-8'))
 
 def write_json_if_changed(path, obj, compact=False) -> bool:
+    if _orjson is not None:
+        return write_bytes_if_changed(path, _orjson.dumps(obj))
     if compact:
         text = json.dumps(obj, ensure_ascii=False, separators=(',', ':'))
     else:

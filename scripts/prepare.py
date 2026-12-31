@@ -75,14 +75,15 @@ def home_stage():
     if cached_stats and cached_stats.get('kinds_total') == len(idx) and cached_stats.get('members'):
         stats = {k: cached_stats[k] for k in ('classes','namespaces','files','members')}
     else:
-        # count member articles across existing route contexts (cached)
-        mroutes = list((GEN / 'routes' / PREFIX).glob('*.json')) if (GEN / 'routes' / PREFIX).exists() else []
-        if mroutes:
+        mem_path = GEN / 'api-members.json'
+        if mem_path.exists():
+            try: stats['members'] = int(json.loads(mem_path.read_text()).get('members', 0))
+            except Exception: pass
+        if not stats.get('members'):
+            mroutes = list((GEN / 'routes' / PREFIX).glob('*.json')) if (GEN / 'routes' / PREFIX).exists() else []
             for p in mroutes:
-                try:
-                    r = json.loads(p.read_text(encoding='utf-8'))
-                except Exception:
-                    continue
+                try: r = json.loads(p.read_text(encoding='utf-8'))
+                except Exception: continue
                 stats['members'] += sum(len(s.get('members', [])) for s in r.get('sections', []))
         write_json_if_changed(stats_cache, {**stats, 'kinds_total': len(idx)}, compact=True)
     rec = {
@@ -127,6 +128,8 @@ def search_stage(changed_routes=None, force=False):
 
 
 def entry_for(route, rec):
+    if 'search_entry' in rec:
+        return rec['search_entry']
     if 'index_type' in rec:
         return {'u': '/reference/' + route.split('/', 1)[1] + '.html' if '/' in route else '/reference/' + route + '.html',
                 't': rec.get('title', ''), 'h': [], 'x': ' '.join(str(i.get('name', '')) for i in rec.get('items', []))[:20000]}
