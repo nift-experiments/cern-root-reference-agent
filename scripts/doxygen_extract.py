@@ -576,5 +576,6 @@ def main():
     print(json.dumps({'seconds': round(time.perf_counter() - t0, 3), 'map_seconds': map_seconds,
                       'compounds': len(index), 'written': written, 'unchanged': unchanged,
                       'changed_xml': len(changed), 'parsed_files': parsed_files, 'removed_xml': len(removed)}))
+    import sys; sys.stdout.flush(); os._exit(0)
 
 if __name__ == '__main__': main()

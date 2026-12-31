@@ -293,5 +293,6 @@ def main():
     write_json_if_changed(ROOT/'generated'/'api-members.json', {'members': sum(int(v.get('members',0) or 0) for v in new_cache.values())}, compact=True)
     write_json_if_changed(args.manifest, {'impl_hash': impl_hash, 'api_json': str(src.resolve()), 'cache': new_cache})
     print(json.dumps({'api_pages': len(tracked), 'compounds': len(idx), 'prefix': prefix, 'changed': changed, 'unchanged': unchanged, 'index_written': index_written, 'read': read_count, 'changed_routes': changed_routes, 'seconds': round(time.perf_counter()-t0, 3)}))
+    import sys; sys.stdout.flush(); os._exit(0)
 
 if __name__ == '__main__': main()

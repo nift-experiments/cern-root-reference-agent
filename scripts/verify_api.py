@@ -34,9 +34,10 @@ def xml_expected(xml_dir: Path):
             compounds[cid] = {'kind':kind,'name':name,'members':mems,'bases':basenames,'base_refs':bases,'page': ('index' if cid=='indexpage' else cid)}
     return compounds, members
 
-def verify_core(xml_dir: Path, out_dir: Path, prefix: str, check_docs=True, max_pages=None, only_compound=None):
+def verify_core(xml_dir: Path, out_dir: Path, prefix: str, check_docs=True, max_pages=None, only_compound=None, expected=None, member_map=None):
     t0=time.perf_counter()
-    expected, member_map = xml_expected(xml_dir)
+    if expected is None or member_map is None:
+        expected, member_map = xml_expected(xml_dir)
     issues = []; checked_pages=0; checked_members=0; checked_signatures=0; docs_checked=0; docs_matches=0; base_checked=0
     ids_present = set()
     selected = [(cid, expected[cid]) for cid in ([only_compound] if only_compound else expected.keys())]
@@ -126,57 +127,137 @@ def verify_core(xml_dir: Path, out_dir: Path, prefix: str, check_docs=True, max_
                 if frag not in ids_for(target):
                     broken+=1
                     if len(issues)<200: issues.append({'type':'broken_api_anchor','page':p.name,'href':href})
-    return {'pages_expected':len(expected) if not only_compound else 1,'pages_verified':checked_pages,'members_expected':(sum(len(v['members']) for v in expected.values()) if not only_compound else len(expected[only_compound]['members'])),'members_verified':checked_members,'signatures_verified':checked_signatures,'base_refs_checked':base_checked,'docs_checked':docs_checked,'docs_matches':docs_matches,'api_links_checked':links_checked,'api_anchors_checked':anchors_checked,'broken_links':broken,'issues_count':len(issues),'issues_sample':issues[:20],'seconds':round(time.perf_counter()-t0,3)}
+    serr = verify_search(out_dir, expected, prefix, only_compound)
+    issues.extend(serr)
+    return {'pages_expected':len(expected) if not only_compound else 1,'pages_verified':checked_pages,'members_expected':(sum(len(v['members']) for v in expected.values()) if not only_compound else len(expected[only_compound]['members'])),'members_verified':checked_members,'signatures_verified':checked_signatures,'base_refs_checked':base_checked,'docs_checked':docs_checked,'docs_matches':docs_matches,'api_links_checked':links_checked,'api_anchors_checked':anchors_checked,'broken_links':broken,'search_entries_expected':len(expected) if not only_compound else 1,'search_entries_checked':len(expected) if not only_compound else 1,'search_issues':len(serr),'issues_count':len(issues),'issues_sample':issues[:20],'seconds':round(time.perf_counter()-t0,3)}
 
 def hardlink_copy(src: Path, dst: Path):
     if dst.exists(): shutil.rmtree(dst)
     shutil.copytree(src, dst, copy_function=os.link)
 
+def verify_search(out_dir: Path, expected: dict, prefix: str, only_compound=None):
+    issues = []
+    sp = out_dir / 'search-index.json'
+    if not sp.exists():
+        return [{'type': 'missing_search_index'}]
+    try:
+        data = json.loads(sp.read_text(encoding='utf-8'))
+    except Exception as e:
+        return [{'type': 'invalid_search_index', 'error': str(e)[:200]}]
+    docs = data.get('docs') if isinstance(data, dict) else None
+    if not isinstance(docs, list):
+        return [{'type': 'invalid_search_index', 'error': 'docs is not a list'}]
+    by_u = {}
+    invalid = 0
+    for d in docs:
+        if not isinstance(d, dict) or not d.get('u') or not isinstance(d.get('t'), str) or not isinstance(d.get('h'), list) or not isinstance(d.get('x'), str):
+            invalid += 1; continue
+        if d['u'] in by_u:
+            invalid += 1; continue
+        by_u[d['u']] = d
+    if invalid:
+        issues.append({'type': 'invalid_search_entry', 'count': invalid})
+    targets = [only_compound] if only_compound else list(expected)
+    for cid in targets:
+        if cid not in expected: continue
+        exp = expected[cid]
+        u = f'/{prefix}/{exp["page"]}.html'
+        if u not in by_u:
+            issues.append({'type': 'search_missing_entry', 'compound': cid, 'u': u}); continue
+        name = exp.get('name') or ''
+        if name and by_u[u].get('t') and by_u[u]['t'] != name:
+            issues.append({'type': 'invalid_search_entry', 'compound': cid, 'u': u})
+    return issues
+
+
 def negative_controls(xml_dir: Path, out_dir: Path, prefix: str, fixture_dir: Path):
     results=[]
-    # choose a compact compound with members and a class page
-    expected,_=xml_expected(xml_dir)
-    # pick a class with moderate members
-    cid,exp=sorted([(c,v) for c,v in expected.items() if v['kind'] in ('class','struct') and len(v['members'])>=2], key=lambda x: len(x[1]['members']))[0]
+    expected,member_map=xml_expected(xml_dir)
+    classes=[(c,v) for c,v in expected.items() if v['kind'] in ('class','struct') and len(v['members'])>=2]
+    cid,exp=sorted(classes, key=lambda x: len(x[1]['members']))[0]
     page_rel=Path(prefix)/(exp['page']+'.html')
-    page=(out_dir/page_rel)
-    original=page.read_text(encoding='utf-8',errors='replace')
-    def run_mutation(name, mutate):
+    # choose a compound with inheritance refs and one with documented members
+    base_cid,base_exp=next(((c,v) for c,v in sorted(classes) if any(bref for _,bref in v.get('base_refs', []))), (cid,exp))
+    doc_cid,doc_exp=next(((c,m) for c,m in sorted(expected.items()) if any(mm.get('brief') for mm in m.get('members', []))), (cid,exp))
+    doc_member=next((mm for mm in doc_exp.get('members', []) if mm.get('brief')), None)
+    def run_mutation(name, mutate, target_cid=None, target_exp=None, search=False):
+        tc = target_cid or cid; te = target_exp or exp
         fx=fixture_dir/name
         hardlink_copy(out_dir,fx)
-        target=fx/page_rel
-        # break hardlink before mutating the fixture copy
-        if target.exists(): target.unlink()
-        target.write_text(original,encoding='utf-8')
-        mutate(target, fx)
-        res=verify_core(xml_dir,fx,prefix,check_docs=False,only_compound=cid)
-        hits=[i for i in res['issues_sample'] if i['type'] in ('missing_member','signature_mismatch','missing_page','broken_api_link','broken_api_anchor')]
+        target_rel = Path(prefix)/(te['page']+'.html')
+        target=fx/target_rel
+        if target.exists():
+            original=target.read_text(encoding='utf-8',errors='replace')
+            target.unlink(); target.write_text(original,encoding='utf-8')
+            mutate(target, fx)
+        elif search:
+            mutate(None, fx)
+        res=verify_core(xml_dir,fx,prefix,check_docs=True,only_compound=tc,expected=expected,member_map=member_map)
+        hits=[i for i in res['issues_sample'] if i['type'] in ('missing_member','signature_mismatch','missing_page','missing_doc_comment','missing_base_ref','broken_api_link','broken_api_anchor','search_missing_entry','invalid_search_entry')]
         results.append({'control':name,'clean_before':True,'detected':bool(hits),'issue_types':sorted({i['type'] for i in res['issues_sample']}),'issues_count':res['issues_count'],'sample':hits[:2]})
         shutil.rmtree(fx)
-    mid=exp['members'][0]['id']; mname=exp['members'][0]['name']
+    def soup_for(path):
+        return BeautifulSoup(path.read_text(encoding='utf-8',errors='replace'),'lxml')
+    first_member=exp['members'][0]
     def m_missing(path, fx):
-        s=path.read_text(); # remove member article id
-        i=s.find(f'id="{mid}"')
-        if i<0:
-            # find first article
-            i=s.find('<article class="member"')
-            j=s.find('</article>', i)+len('</article>')
-            path.write_text(s[:i]+s[j:])
-        else:
-            a=s.rfind('<article',0,i); b=s.find('</article>',i)+len('</article>')
-            path.write_text(s[:a]+s[b:])
+        s=soup_for(path); art=s.select_one('article.member')
+        if art is not None: art.decompose()
+        path.write_text(str(s),encoding='utf-8')
     run_mutation('missing_api_symbol', m_missing)
     def m_sig(path, fx):
-        s=path.read_text(); s=s.replace('<pre class="member-signature"><code>', '<pre class="member-signature"><code>TAMPERED ', 1); path.write_text(s)
+        s=soup_for(path); sig=s.select_one('article.member .member-signature code')
+        if sig is not None: sig.string = 'TAMPERED ' + (sig.get_text() or '')
+        else:
+            # fallback on raw markup
+            txt=path.read_text(encoding='utf-8'); txt=txt.replace('<pre class="member-signature"><code>','<pre class="member-signature"><code>TAMPERED ',1); path.write_text(txt,encoding='utf-8'); return
+        path.write_text(str(s),encoding='utf-8')
     run_mutation('incorrect_signature', m_sig)
+    if doc_member is not None:
+        def m_doc(path, fx):
+            s=soup_for(path); art=s.find('article', id=doc_member['id'])
+            if art is None:
+                art=s.select_one('article.member')
+            sig=art.find(class_='member-signature') if art is not None else None
+            if art is not None:
+                if sig is not None:
+                    for node in list(sig.next_siblings): node.extract()
+                else:
+                    art.clear()
+            path.write_text(str(s),encoding='utf-8')
+        run_mutation('incorrect_documentation', m_doc, doc_cid, doc_exp)
+    # inheritance / base reference removal
+    if any(bref for _,bref in base_exp.get('base_refs', [])):
+        def m_base(path, fx):
+            s=soup_for(path); target_href=next(bref+'.html' for _,bref in base_exp['base_refs'] if bref)
+            for a in list(s.select(f'a[href="{target_href}"]')):
+                a.decompose()
+            path.write_text(str(s),encoding='utf-8')
+        run_mutation('missing_inheritance', m_base, base_cid, base_exp)
+    # broken cross reference to missing page
+    def m_link(path, fx):
+        txt=path.read_text(encoding='utf-8'); txt=txt.replace('</main>','<a href="definitely_missing_target.html">fixture broken reference</a></main>',1); path.write_text(txt,encoding='utf-8')
+    run_mutation('broken_cross_reference', m_link)
+    def m_bad_anchor(path, fx):
+        txt=path.read_text(encoding='utf-8'); txt=txt.replace('</main>','<a href="../index.html#definitely-missing-anchor">fixture bad anchor</a></main>',1); path.write_text(txt,encoding='utf-8')
+    run_mutation('broken_anchor', m_bad_anchor)
     def m_missing_page(path, fx):
         path.unlink()
     run_mutation('missing_api_page', m_missing_page)
-    def m_bad_anchor(path, fx):
-        s=path.read_text(); s=s.replace('</main>', '<a href="index.html#definitely-missing-anchor">fixture bad anchor</a></main>',1); path.write_text(s)
-    run_mutation('broken_anchor', m_bad_anchor)
-    # clean verification after restoring (original output untouched)
-    clean=verify_core(xml_dir,out_dir,prefix,check_docs=False,only_compound=cid)
+    # wrong search entry for target compound
+    def m_search(path, fx):
+        sp=fx/'search-index.json'; original=sp.read_text(encoding='utf-8'); sp.unlink()
+        data=json.loads(original); u=f'/{prefix}/{exp["page"]}.html'
+        data['docs']=[d for d in data.get('docs',[]) if d.get('u')!=u]
+        sp.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+    run_mutation('incorrect_search_entry', m_search, cid, exp, search=True)
+    def m_search_bad(path, fx):
+        sp=fx/'search-index.json'; original=sp.read_text(encoding='utf-8'); sp.unlink()
+        data=json.loads(original); u=f'/{prefix}/{exp["page"]}.html'
+        for d in data.get('docs',[]):
+            if d.get('u')==u: d['h']='not-a-list'
+        sp.write_text(json.dumps(data,ensure_ascii=False,separators=(',',':')),encoding='utf-8')
+    run_mutation('malformed_search_entry', m_search_bad, cid, exp, search=True)
+    clean=verify_core(xml_dir,out_dir,prefix,check_docs=True,only_compound=cid,expected=expected,member_map=member_map)
     return results, clean['issues_count']==0
 
 def main():
