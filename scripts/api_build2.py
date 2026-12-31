@@ -6,6 +6,8 @@ pages and tracked list are written only when their content changes.
 """
 from __future__ import annotations
 import argparse, html as htmlmod, json, os, re, sys, time
+from concurrent.futures import ProcessPoolExecutor
+import multiprocessing
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from r2lib import read_json, write_json_if_changed, write_text_if_changed, sha256_file, _orjson
@@ -156,6 +158,28 @@ def make_api_context(data, prefix, route_id):
             'body_html': render_api_body(data), 'search_entry': search_entry}
 
 
+_API_WORK = {}
+
+
+def _api_item(args):
+    cid, meta = args
+    src = _API_WORK['src']; routes = _API_WORK['routes']; prefix = _API_WORK['prefix']; label = _API_WORK['label']
+    sp = src / (cid + '.json')
+    st = sp.stat(); sig = [st.st_size, st.st_mtime_ns]
+    data_src = json.loads(sp.read_text(encoding='utf-8'))
+    data = normalize(data_src, prefix, label)
+    route_id = 'index' if cid == 'indexpage' else cid
+    ctx = make_api_context(data, prefix, route_id)
+    raw = (_orjson.dumps(ctx).decode('utf-8') if _orjson is not None else json.dumps(ctx, ensure_ascii=False, separators=(',',':'))).replace('indexpage.html', 'index.html')
+    wrote = write_text_if_changed(routes/(route_id + '.json'), raw)
+    bases = [b.get('name','') for b in data.get('bases',[]) if isinstance(b, dict)]
+    mcount = sum(len(sec.get('members',[])) for sec in data.get('sections',[]))
+    ce = {'sig': sig, 'kind': meta.get('kind', data.get('kind','')), 'name': meta.get('name', data.get('name','')),
+          'brief': plain_brief(data.get('brief','')), 'bases': bases, 'members': mcount, 'routes_exist': True}
+    tr = {'name': f'{prefix}/{route_id}', 'title': meta.get('name') or cid, 'template': 'templates/api-compound.html'}
+    return cid, ce, wrote, tr
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--api-json', required=True)
@@ -175,28 +199,40 @@ def main():
     new_cache = {}; tracked = []; changed = 0; unchanged = 0; read_count = 0; changed_routes = []
     current_cids = set(idx)
     # 1) compound route contexts: read/normalise only changed source records
+    cached_cids = {}
+    jobs = []
     for cid, meta in idx.items():
         sp = src/(cid + '.json'); st = sp.stat(); sig = [st.st_size, st.st_mtime_ns]
         ce = cache.get(cid)
         if ce and ce.get('sig') == sig and ce.get('routes_exist') and (routes/(('index' if cid=='indexpage' else cid)+'.json')).exists():
-            new_cache[cid] = ce; unchanged += 1
-            tracked.append({'name': f'{prefix}/{"index" if cid=="indexpage" else cid}', 'title': ce.get('name') or cid, 'template': 'templates/api-compound.html'})
-            continue
-        data_src = json.loads(sp.read_text(encoding='utf-8'))
-        data = normalize(data_src, prefix, args.label)
-        read_count += 1
+            cached_cids[cid] = ce
+        else:
+            jobs.append((cid, meta))
+    job_results = {}
+    workers = int(os.environ.get('NIFT_CERN_WORKERS', str(min(4, os.cpu_count() or 1))))
+    _API_WORK.clear(); _API_WORK.update({'src': src, 'routes': routes, 'prefix': prefix, 'label': args.label})
+    if len(jobs) > 8 and workers > 1:
+        ctxmp = multiprocessing.get_context('fork')
+        with ProcessPoolExecutor(max_workers=workers, mp_context=ctxmp) as ex:
+            for cid, ce, wrote, tr in ex.map(_api_item, jobs, chunksize=16):
+                job_results[cid] = (ce, wrote, tr)
+    else:
+        for job in jobs:
+            cid, ce, wrote, tr = _api_item(job)
+            job_results[cid] = (ce, wrote, tr)
+    for cid, meta in idx.items():
         route_id = 'index' if cid == 'indexpage' else cid
-        ctx = make_api_context(data, prefix, route_id)
-        raw = (_orjson.dumps(ctx).decode('utf-8') if _orjson is not None else json.dumps(ctx, ensure_ascii=False, separators=(',',':'))).replace('indexpage.html', 'index.html')
-        wrote = write_text_if_changed(routes/(route_id + '.json'), raw)
+        if cid in cached_cids:
+            ce = cached_cids[cid]
+            new_cache[cid] = ce; unchanged += 1
+            tracked.append({'name': f'{prefix}/{route_id}', 'title': ce.get('name') or cid, 'template': 'templates/api-compound.html'})
+            continue
+        ce, wrote, tr = job_results[cid]
+        read_count += 1
         if wrote:
             changed += 1; changed_routes.append(f'{prefix}/{route_id}')
         else: unchanged += 1
-        bases = [b.get('name','') for b in data.get('bases',[]) if isinstance(b, dict)]
-        mcount = sum(len(sec.get('members',[])) for sec in data.get('sections',[]))
-        new_cache[cid] = {'sig': sig, 'kind': meta.get('kind', data.get('kind','')), 'name': meta.get('name', data.get('name','')),
-                          'brief': plain_brief(data.get('brief','')), 'bases': bases, 'members': mcount, 'routes_exist': True}
-        tracked.append({'name': f'{prefix}/{route_id}', 'title': meta.get('name') or cid, 'template': 'templates/api-compound.html'})
+        new_cache[cid] = ce; tracked.append(tr)
     # remove stale compound routes
     for cid in list(cache):
         if cid not in current_cids:

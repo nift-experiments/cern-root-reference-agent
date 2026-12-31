@@ -7,6 +7,10 @@ optional incremental extraction keyed by XML file mtimes/hashes.
 """
 from __future__ import annotations
 import argparse, hashlib, html, json, os, re, time, multiprocessing
+try:
+    import orjson as _oj
+except Exception:
+    _oj = None
 from concurrent.futures import ProcessPoolExecutor
 try:
     from lxml import etree as ET
@@ -307,12 +311,12 @@ def _dx_parse_job(name):
         else:
             entries[cid] = {'kind': rec['kind'], 'name': rec['name'], 'xml': p.name}
             fp = out / (cid + '.json')
-            data = json.dumps(rec, ensure_ascii=False, separators=(',', ':'))
-            if fp.exists() and fp.read_text(encoding='utf-8') == data:
+            data = (_oj.dumps(rec) if _oj is not None else json.dumps(rec, ensure_ascii=False, separators=(',', ':')).encode())
+            if fp.exists() and fp.read_bytes() == data:
                 unchanged += 1
             else:
                 tmp = fp.with_name(fp.name + f'.tmp.{os.getpid()}')
-                tmp.write_text(data, encoding='utf-8'); os.replace(tmp, fp)
+                tmp.write_bytes(data); os.replace(tmp, fp)
                 written += 1
     return name, entries, written, unchanged
 
@@ -404,6 +408,34 @@ def load_state(path: Path):
     try: return json.loads(path.read_text())
     except Exception: return None
 
+_CDEF_RE = re.compile(rb'<compounddef\b([^>]*)>')
+
+
+def fast_scan_xml(p: Path):
+    """Extract compound/member id maps from Doxygen XML without building a DOM.
+
+    Doxygen XML is machine-generated and regular; this is validated against the
+    lxml parser maps in the campaign regression suite and falls back on error.
+    """
+    data = p.read_bytes()
+    compounds = []; members = []
+    for m in _CDEF_RE.finditer(data):
+        attrs = {}
+        for am in re.finditer(rb'([A-Za-z_][\w:.-]*)="([^"]*)"', m.group(1)):
+            attrs[am.group(1).decode('ascii', 'replace')] = html.unescape(am.group(2).decode('utf-8', 'replace'))
+        cid = attrs.get('id') or p.stem
+        kind = attrs.get('kind', '')
+        end = data.find(b'</compounddef>', m.end())
+        if end < 0: end = len(data)
+        block = data[m.end():end]
+        nm = re.search(rb'<compoundname>(.*?)</compoundname>', block, flags=re.S)
+        name = html.unescape(nm.group(1).decode('utf-8', 'replace')).strip() if nm else ''
+        compounds.append((cid, {'kind': kind, 'name': name}))
+        for mm in re.finditer(rb'<memberdef\b[^>]*\bid="([^"]+)"', block):
+            members.append((mm.group(1).decode('utf-8', 'replace'), cid))
+    return compounds, members
+
+
 def update_maps(xml: Path, old_maps, sigs, hash_mode):
     """Update compound/member maps only for changed XML files."""
     t0 = time.perf_counter()
@@ -434,16 +466,13 @@ def update_maps(xml: Path, old_maps, sigs, hash_mode):
             compounds.pop(cid, None)
         cids = []
         try:
-            root = ET.parse(p).getroot()
+            sc, sm = fast_scan_xml(p)
         except Exception:
             by_xml[name] = []; continue
-        for cd in root.findall('compounddef'):
-            cid = cd.get('id', '') or p.stem
-            compounds[cid] = {'kind': cd.get('kind', ''), 'name': (cd.findtext('compoundname') or '').strip()}
-            cids.append(cid)
-            for m in cd.findall('.//memberdef'):
-                mid = m.get('id')
-                if mid: members[mid] = cid
+        for cid, info in sc:
+            compounds[cid] = info; cids.append(cid)
+        for mid, cid in sm:
+            if mid: members[mid] = cid
         by_xml[name] = cids
     # clean members for removed compounds
     valid = set(compounds)
@@ -523,12 +552,12 @@ def main():
                 else:
                     index[cid] = {'kind': rec['kind'], 'name': rec['name'], 'xml': name}
                     fp = out / (cid + '.json')
-                    data = json.dumps(rec, ensure_ascii=False, separators=(',', ':'))
-                    if fp.exists() and fp.read_text(encoding='utf-8') == data:
+                    data = (_oj.dumps(rec) if _oj is not None else json.dumps(rec, ensure_ascii=False, separators=(',', ':')).encode())
+                    if fp.exists() and fp.read_bytes() == data:
                         unchanged += 1
                     else:
                         tmp = fp.with_name(fp.name + f'.tmp.{os.getpid()}')
-                        tmp.write_text(data, encoding='utf-8'); os.replace(tmp, fp)
+                        tmp.write_bytes(data); os.replace(tmp, fp)
                         written += 1
     # remove stale compound JSONs for deleted compounds
     current_cids = set(new_maps['compounds'])

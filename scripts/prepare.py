@@ -12,7 +12,7 @@ GEN = ROOT / 'generated'; PUBLIC = ROOT / 'public'
 SOURCE_META = read_json(ROOT / 'source' / 'upstream.json', {}) or {}
 PREFIX = 'reference'
 SOURCE_URL = 'https://github.com/root-project/root/blob/' + SOURCE_META.get('commit', '') + '/'
-NIFT = '/home/nick/.local/bin/nift'
+NIFT = __import__('os').environ.get('NIFT_BIN') or __import__('shutil').which('nift') or '/home/nick/.local/bin/nift'
 
 
 def run(cmd, cwd=None):
