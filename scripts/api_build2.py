@@ -155,7 +155,7 @@ def make_api_context(data, prefix, route_id):
     return {'api_prefix': prefix, 'label': data.get('label','ROOT'), 'name': data.get('name', route_id),
             'kind': data.get('kind',''), 'title': data.get('title', data.get('name', route_id)),
             'url': f'/{prefix}/{route_id}.html',
-            'body_html': render_api_body(data), 'search_entry': search_entry}
+            'body_html': re.sub(r'<pre(?![^>]*tabindex)', '<pre tabindex="0"', render_api_body(data)), 'search_entry': search_entry}
 
 
 _API_WORK = {}
